@@ -39,6 +39,7 @@ services:
       PYTHONUNBUFFERED: "1"
     volumes:
       - ./csv_inbox:/app/csv_inbox
+      - ./staging:/app/staging
     depends_on:
       - db
       - rabbitmq
