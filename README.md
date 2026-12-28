@@ -4,7 +4,7 @@
 
 QuakePulse is a fault-tolerant, real-time earthquake data pipeline that collects live data from the **USGS Earthquake Catalog**, processes batches through RabbitMQ workers, detects anomalies using unsupervised machine learning, stores records idempotently in PostgreSQL, and streams updates to live dashboards.
 
-**Repository:** https://github.com/MairaKhan-AI/QuakePulse
+**Repository:** [https://github.com/MairaKhan-AI/QuakePulse](https://github.com/MairaKhan-AI/QuakePulse)
 
 ---
 
@@ -31,8 +31,8 @@ The system also uses machine learning to identify statistically unusual earthqua
 
 | # | Dashboard | Purpose | URL | Screenshot |
 |---|---|---|---|---|
-| **Dashboard 1** | **Grafana — Pipeline Health** | Observability: API requests, request rate, target health | `http://localhost:3000` | `ScreenShots/grafana_dashboard.png` |
-| **Dashboard 2** | **WebSocket — Live Earthquakes** | End-user seismic monitoring with auto-refresh (no polling) | `http://localhost:8000/` | `ScreenShots/live_dashboard.png` |
+| **Dashboard 1** | **Grafana — Pipeline Health** | API requests, request rate and target health | `http://localhost:3000` | `ScreenShots/grafana_dashboard.png` |
+| **Dashboard 2** | **WebSocket — Live Earthquakes** | Live earthquake monitoring with automatic updates | `http://localhost:8000/` | `ScreenShots/live_dashboard.png` |
 
 Both dashboards run simultaneously under `docker compose up -d --build`.
 
@@ -43,8 +43,8 @@ Both dashboards run simultaneously under `docker compose up -d --build`.
 The following diagram illustrates the complete data processing pipeline:
 
 ```text
-                  USGS EARTHQUAKE API
-                    (GeoJSON Feed)
+                  USGS EARTHQUAKE APIs
+                  (Two GeoJSON Sources)
                            |
                            v
                       APScheduler
@@ -53,6 +53,10 @@ The following diagram illustrates the complete data processing pipeline:
                            v
                         INGESTOR
                       (ingestor.py)
+                           |
+                           v
+                   RAW DATA STAGING
+                    (GeoJSON Files)
                            |
                            v
                     CSV INBOX / BATCHES
@@ -89,17 +93,18 @@ The following diagram illustrates the complete data processing pipeline:
 
 ### Data Processing Workflow
 
-1. `ingestor.py` retrieves earthquake information from the USGS API.
+1. `ingestor.py` retrieves earthquake information from two USGS API endpoints.
 2. APScheduler automatically triggers data collection every five minutes.
-3. Earthquake records are prepared as CSV batches.
-4. `queue_producer.py` publishes batches to RabbitMQ through the `quakes.raw` queue.
-5. `worker.py` consumes, validates and processes incoming records.
-6. Invalid messages are rejected and routed to the `quakes.dead` Dead Letter Queue.
-7. Valid records are stored in PostgreSQL using idempotent database operations.
-8. `ai_model.py` performs Isolation Forest anomaly detection.
-9. `discord_alert.py` sends webhook notifications when anomalies are detected.
-10. `main.py` listens for PostgreSQL notifications and pushes updates through WebSockets.
-11. Prometheus collects application metrics, which are visualized in Grafana.
+3. Raw API responses are saved as GeoJSON files in the date-based staging directory.
+4. Earthquake records are prepared as CSV batches.
+5. `queue_producer.py` publishes batches to RabbitMQ through the `quakes.raw` queue.
+6. `worker.py` consumes, validates and processes incoming records.
+7. Invalid messages are rejected and routed to the `quakes.dead` Dead Letter Queue.
+8. Valid records are stored in PostgreSQL using idempotent database operations.
+9. `ai_model.py` performs Isolation Forest anomaly detection.
+10. `discord_alert.py` sends webhook notifications when anomalies are detected.
+11. `main.py` listens for PostgreSQL notifications and pushes updates through WebSockets.
+12. Prometheus collects application metrics, which are visualized in Grafana.
 
 ---
 
@@ -129,13 +134,21 @@ The following diagram illustrates the complete data processing pipeline:
 QuakePulse/
 │
 ├── ScreenShots/
+│   ├── discord_alert.png
 │   ├── docker_compose_ps.png
-│   ├── live_dashboard.png
 │   ├── grafana_dashboard.png
+│   ├── live_dashboard.png
+│   ├── postman_output.png
+│   ├── postman_second_api.png
 │   ├── prometheus_targets.png
 │   ├── rabbitmq_dlq.png
-│   ├── postman_output.png
-│   └── discord_alert.png
+│   └── staging.png
+│
+├── staging/
+│   └── raw/
+│       └── 2026-12-28/
+│           ├── usgs_query_2026-12-28.geojson
+│           └── usgs_rolling_2026-12-28.geojson
 │
 ├── csv_inbox/
 │   ├── good_quakes.csv
@@ -144,7 +157,6 @@ QuakePulse/
 ├── compose.yaml
 ├── init.sql
 ├── prometheus.yml
-│
 ├── Dockerfile.api
 ├── Dockerfile.worker
 ├── requirements.txt
@@ -172,7 +184,7 @@ QuakePulse/
 | `Dockerfile.api` | Builds the FastAPI container |
 | `Dockerfile.worker` | Builds the RabbitMQ worker container |
 | `requirements.txt` | Lists Python dependencies |
-| `ingestor.py` | Retrieves earthquake data from USGS |
+| `ingestor.py` | Retrieves earthquake data from two USGS API endpoints |
 | `setup_db.py` | Creates initial database tables |
 | `update_db.py` | Updates database schema for AI fields |
 | `ai_model.py` | Performs Isolation Forest anomaly detection |
@@ -182,7 +194,10 @@ QuakePulse/
 | `load_test.py` | Tests message processing under a 1,000-message burst |
 | `discord_alert.py` | Sends anomaly notifications through Discord |
 | `csv_inbox/` | Contains sample valid and invalid CSV batches |
+| `staging/` | Stores raw GeoJSON API responses by date for replay and audit |
 | `ScreenShots/` | Contains project verification screenshots |
+| `ScreenShots/postman_second_api.png` | Postman proof for the FDSN Query API |
+| `ScreenShots/staging.png` | Proof of staged raw GeoJSON files |
 
 ---
 
@@ -286,16 +301,29 @@ The `/quakes/recent` endpoint returns earthquake information in JSON format, inc
 
 ![Postman API Output](ScreenShots/postman_output.png)
 
-### 7. AI Anomaly Detection — Discord Alert
+### 7. Second USGS API — FDSN Query Endpoint
+
+The ingestor retrieves earthquake data from two USGS endpoints:
+
+- **API #1:** Rolling Summary Feed (`/summary/4.5_day.geojson`)
+- **API #2:** FDSN Event Query API (`/fdsnws/event/1/query`)
+
+Both responses are saved as raw GeoJSON files in `staging/raw/YYYY-MM-DD/` for replay and audit before their earthquake records are processed and stored idempotently in PostgreSQL.
+
+![Postman Second API](ScreenShots/postman_second_api.png)
+
+### 8. AI Anomaly Detection — Discord Alert
 
 Isolation Forest identifies statistically unusual earthquake records and triggers Discord webhook notifications.
 
 ![Discord Anomaly Alert](ScreenShots/discord_alert.png)
 
-### 6b. Second USGS API — FDSN Query Endpoint
-Postman confirms the FDSN Event Query API (`/fdsnws/event/1/query`) also returns live earthquake data, used as the second data source in `ingestor.py`.
+### 9. Raw Data Staging
 
-![Postman Second API](ScreenShots/postman_second_api.png)
+Raw USGS GeoJSON responses are stored in date-based staging directories for inspection, replay and audit.
+
+![Staging Folder](ScreenShots/staging.png)
+
 ---
 
 ## 🧠 Key Engineering Decisions
@@ -348,6 +376,9 @@ A Grafana Docker volume preserves dashboard data and configuration across contai
 
 Discord Webhooks provide a lightweight notification mechanism for communicating detected anomalies to operators.
 
+### 9. Decoupling
+
+The ingestor publishes messages to RabbitMQ without waiting for workers. If workers stop, messages accumulate in `quakes.raw` — proving stages are decoupled.
 ---
 
 ## ⚡ Scalability and Load Testing
@@ -365,7 +396,29 @@ python load_test.py
 ```bash
 docker compose up -d --scale worker=4
 ```
-Multiple workers drain the queue in parallel.
+
+Multiple workers can process messages concurrently, demonstrating horizontal scaling of the message-processing component.
+
+The expected demonstration is that messages are processed in parallel and the queue eventually drains.
+
+---
+
+## 🎤 Viva / Demo Checklist
+
+The following tests can be used to demonstrate the main features of QuakePulse.
+
+| Test | Command / Action | Expected Result |
+|---|---|---|
+| **One-command startup** | `docker compose up -d --build` | Six containers running |
+| **Live dashboard** | Open `http://localhost:8000/` | Live dashboard with automatic updates |
+| **Grafana** | Open `http://localhost:3000` | Pipeline monitoring panels |
+| **Prometheus** | Open `http://localhost:9090/targets` | `quakepulse-api` target UP |
+| **Fault tolerance (DLQ)** | `python queue_producer.py` | Invalid messages routed to `quakes.dead` |
+| **Idempotency** | Process the same batch twice | No duplicate database records |
+| **Scaling** | Run `python load_test.py` and scale workers | Parallel message processing |
+| **Decoupling** | Stop worker, publish messages, then restart worker | Messages accumulate and are processed after restart |
+| **Two USGS APIs** | Check Postman API responses and staging folder | Both API responses available |
+| **Raw data staging** | Inspect `staging/raw/` | Date-based GeoJSON files |
 
 ---
 
