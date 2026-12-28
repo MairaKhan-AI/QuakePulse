@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+websockets
+psycopg2-binary
+requests
+scikit-learn
+numpy
+apscheduler
+pika
+prometheus_client

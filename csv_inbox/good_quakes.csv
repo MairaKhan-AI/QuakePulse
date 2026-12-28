@@ -1,0 +1,4 @@
+event_id,magnitude,depth,location
+manual_001,5.5,12.5,Test City Good
+manual_002,4.8,45.0,Test City Good 2
+manual_003,6.1,15.0,Test City Live Refresh
