@@ -379,6 +379,7 @@ Discord Webhooks provide a lightweight notification mechanism for communicating 
 ### 9. Decoupling
 
 The ingestor publishes messages to RabbitMQ without waiting for workers. If workers stop, messages accumulate in `quakes.raw` — proving stages are decoupled.
+
 ---
 
 ## ⚡ Scalability and Load Testing
