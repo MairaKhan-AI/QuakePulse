@@ -27,6 +27,17 @@ The system also uses machine learning to identify statistically unusual earthqua
 
 ---
 
+## 🖥️ Two Dashboards Delivered
+
+| # | Dashboard | Purpose | URL | Screenshot |
+|---|---|---|---|---|
+| **Dashboard 1** | **Grafana — Pipeline Health** | Observability: API requests, request rate, target health | `http://localhost:3000` | `ScreenShots/grafana_dashboard.png` |
+| **Dashboard 2** | **WebSocket — Live Earthquakes** | End-user seismic monitoring with auto-refresh (no polling) | `http://localhost:8000/` | `ScreenShots/live_dashboard.png` |
+
+Both dashboards run simultaneously under `docker compose up -d --build`.
+
+---
+
 ## 🏗️ System Architecture
 
 The following diagram illustrates the complete data processing pipeline:
