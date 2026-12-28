@@ -350,10 +350,7 @@ python load_test.py
 ```bash
 docker compose up -d --scale worker=4
 ```
-
-Multiple worker instances can process messages concurrently, demonstrating horizontal scaling of the message-processing component.
-
-The expected demonstration is that messages are processed in parallel and the queue eventually drains.
+Multiple workers drain the queue in parallel.
 
 ---
 
