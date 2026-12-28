@@ -2,93 +2,93 @@
 
 **Project Status:** Complete — Final Submission
 
-QuakePulse is a fault-tolerant, real-time earthquake data pipeline that collects live earthquake information from the **USGS Earthquake Catalog**, processes data using parallel Docker workers and unsupervised machine learning, and stores validated records in PostgreSQL.
+QuakePulse is a fault-tolerant, real-time earthquake data pipeline that collects live data from the **USGS Earthquake Catalog**, processes batches through RabbitMQ workers, detects anomalies using unsupervised machine learning, stores records idempotently in PostgreSQL, and streams updates to live dashboards.
 
-The system uses RabbitMQ for message queuing and Dead Letter Queue (DLQ) handling, Isolation Forest for anomaly detection, and FastAPI WebSockets for real-time earthquake updates. Prometheus and Grafana provide monitoring and pipeline observability, while Discord Webhooks deliver anomaly alerts.
+**Repository:** https://github.com/MairaKhan-AI/QuakePulse
 
 ---
 
 ## 📖 Problem Statement
 
-Earthquake monitoring systems can experience several problems:
+Earthquake monitoring systems often experience several problems:
 
-- **API failures and rate limits:** Dashboards may display outdated earthquake information.
-- **Worker crashes:** Messages can be lost during processing.
-- **Invalid data:** Corrupted records can interrupt the pipeline.
+- **API failures / rate limits:** Dashboards may display outdated earthquake information.
+- **Worker crashes:** In-flight batches may be lost during processing.
+- **Invalid data:** Corrupted records can interrupt pipeline execution.
 - **Limited monitoring:** Operators may not immediately know when unusual events occur.
 
-QuakePulse addresses these challenges through a system designed around three important principles:
+QuakePulse addresses these challenges through three important principles:
 
-1. **Fault tolerance:** Failed messages are handled using RabbitMQ acknowledgments and a Dead Letter Queue.
-2. **Idempotency:** Duplicate earthquake records are prevented using PostgreSQL upserts.
-3. **Observability:** Prometheus and Grafana monitor pipeline health and API performance.
+1. **Fault Tolerance:** RabbitMQ acknowledgments and Dead Letter Queue handling.
+2. **Idempotency:** PostgreSQL upserts prevent duplicate earthquake records.
+3. **Observability:** Prometheus and Grafana monitor pipeline health and performance.
 
-In addition to collecting earthquake information, QuakePulse uses machine learning to identify statistically unusual seismic events and generate alerts.
+The system also uses machine learning to identify statistically unusual earthquake events and generate real-time alerts.
 
 ---
 
 ## 🏗️ System Architecture
 
-The following diagram illustrates the complete data flow:
+The following diagram illustrates the complete data processing pipeline:
 
 ```text
-                USGS EARTHQUAKE API
-                  (GeoJSON Feed)
-                         |
-                         v
-                 APScheduler
-                  (Every 5 min)
-                         |
-                         v
-                    INGESTOR
-                   (ingestor.py)
-                         |
-                         v
-                  CSV INBOX / BATCHES
-                         |
-                         v
-                     RABBITMQ
-                    (quakes.raw)
-                         |
-             +-----------+-----------+
-             |                       |
-             v                       v
-         WORKER                 DEAD LETTER
-       (worker.py)              QUEUE (DLQ)
-             |
-             v
-       DATA VALIDATION
-             |
-             v
-         POSTGRESQL
-       (quake_events)
-             |
-     +-------+----------+----------------+
-     |                  |                |
-     v                  v                v
-  AI MODEL          FASTAPI          PROMETHEUS
-  IsolationForest   main.py          Metrics
-     |                  |                |
-     v                  v                v
- Anomaly Score      WebSocket        GRAFANA
-     |                  |
-     v                  v
- DISCORD ALERT      LIVE DASHBOARD
+                  USGS EARTHQUAKE API
+                    (GeoJSON Feed)
+                           |
+                           v
+                      APScheduler
+                     (Every 5 min)
+                           |
+                           v
+                        INGESTOR
+                      (ingestor.py)
+                           |
+                           v
+                    CSV INBOX / BATCHES
+                           |
+                           v
+                        RABBITMQ
+                       (quakes.raw)
+                           |
+                 +---------+---------+
+                 |                   |
+                 v                   v
+               WORKER           DEAD LETTER
+             (worker.py)        QUEUE (DLQ)
+                 |
+                 v
+           DATA VALIDATION
+                 |
+                 v
+             POSTGRESQL
+           (quake_events)
+                 |
+       +---------+----------+-------------+
+       |                    |             |
+       v                    v             v
+    AI MODEL             FASTAPI      PROMETHEUS
+ IsolationForest        main.py       Metrics
+       |                    |             |
+       v                    v             v
+  ANOMALY SCORE         WEBSOCKET      GRAFANA
+       |                    |
+       v                    v
+ DISCORD ALERT        LIVE DASHBOARD
 ```
 
 ### Data Processing Workflow
 
-1. The ingestor retrieves earthquake information from the USGS API.
+1. `ingestor.py` retrieves earthquake information from the USGS API.
 2. APScheduler automatically triggers data collection every five minutes.
 3. Earthquake records are prepared as CSV batches.
-4. RabbitMQ receives and distributes messages through the `quakes.raw` queue.
-5. Docker workers validate and process incoming records.
-6. Invalid messages are rejected and routed to the Dead Letter Queue.
+4. `queue_producer.py` publishes batches to RabbitMQ through the `quakes.raw` queue.
+5. `worker.py` consumes, validates and processes incoming records.
+6. Invalid messages are rejected and routed to the `quakes.dead` Dead Letter Queue.
 7. Valid records are stored in PostgreSQL using idempotent database operations.
-8. Isolation Forest calculates anomaly scores and identifies unusual events.
-9. Discord Webhooks send alerts when anomalies are detected.
-10. FastAPI broadcasts database updates to connected WebSocket clients.
-11. Prometheus collects application metrics, which are displayed in Grafana.
+8. `ai_model.py` performs Isolation Forest anomaly detection.
+9. `discord_alert.py` sends webhook notifications when anomalies are detected.
+10. `main.py` listens for PostgreSQL notifications and pushes updates through WebSockets.
+11. Prometheus collects application metrics, which are visualized in Grafana.
 
 ---
 
@@ -183,12 +183,12 @@ Make sure the following software is installed:
 
 - Python 3.9 or later
 - Docker Desktop
-- Git (optional, for repository management)
+- Git
 
 ### 1. Clone the Repository
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
+git clone https://github.com/MairaKhan-AI/QuakePulse.git
 cd QuakePulse
 ```
 
@@ -217,6 +217,8 @@ The expected services are:
 - Prometheus
 - Grafana
 
+All six services should be running.
+
 ### 4. Access the Services
 
 | Service | URL / Port | Default Credentials |
@@ -229,7 +231,7 @@ The expected services are:
 | RabbitMQ Management | http://localhost:15672 | guest / guest |
 | PostgreSQL | localhost:5432 | admin / adminpassword |
 
-**Note:** The credentials shown above are the project's stated local development defaults. Actual values depend on the configuration in `compose.yaml`.
+**Note:** These are the stated local development defaults. Actual credentials depend on the configuration in `compose.yaml`.
 
 ---
 
@@ -245,64 +247,43 @@ All six Docker services start through a single Docker Compose command.
 
 ### 2. Live WebSocket Earthquake Dashboard
 
-The dashboard displays earthquake records and maintains a live WebSocket connection.
-
-New database updates are pushed automatically through PostgreSQL `NOTIFY` / `LISTEN` and FastAPI WebSockets, without manually refreshing the browser.
+Displays earthquake records and automatically receives database updates through PostgreSQL NOTIFY/LISTEN and FastAPI WebSockets.
 
 ![Live Earthquake Dashboard](ScreenShots/live_dashboard.png)
 
 ### 3. Grafana Pipeline Monitoring
 
-Grafana visualizes application metrics collected through Prometheus, including:
-
-- Total API requests
-- API requests per second
-- API target health
+Visualizes API request totals, requests per second and API target health.
 
 ![Grafana Dashboard](ScreenShots/grafana_dashboard.png)
 
 ### 4. Prometheus Target Health
 
-The Prometheus Targets page verifies that the QuakePulse API monitoring target is operational.
-
-Expected target status: **UP**
+Verifies that the QuakePulse API monitoring target is operational (UP).
 
 ![Prometheus Targets](ScreenShots/prometheus_targets.png)
 
 ### 5. Fault Tolerance — Dead Letter Queue
 
-An invalid CSV batch containing a non-numeric magnitude is rejected during worker validation.
-
-RabbitMQ routes the rejected message to the `quakes.dead` Dead Letter Queue instead of allowing the invalid record to interrupt normal processing.
+An invalid CSV batch containing a non-numeric magnitude is rejected and routed to the `quakes.dead` Dead Letter Queue.
 
 ![RabbitMQ Dead Letter Queue](ScreenShots/rabbitmq_dlq.png)
 
 ### 6. REST API Testing Using Postman
 
-The `/quakes/recent` endpoint returns earthquake information in JSON format.
-
-The response includes fields such as:
-
-- `event_id`
-- `magnitude`
-- `location`
-- `depth`
-- `anomaly_score`
-- `is_anomaly`
+The `/quakes/recent` endpoint returns earthquake information in JSON format, including AI-related fields.
 
 ![Postman API Output](ScreenShots/postman_output.png)
 
 ### 7. AI Anomaly Detection — Discord Alert
 
-The Isolation Forest model identifies statistically unusual earthquake records and triggers Discord webhook notifications.
+Isolation Forest identifies statistically unusual earthquake records and triggers Discord webhook notifications.
 
 ![Discord Anomaly Alert](ScreenShots/discord_alert.png)
 
 ---
 
 ## 🧠 Key Engineering Decisions
-
-The following decisions demonstrate the main technical concepts implemented in QuakePulse.
 
 ### 1. Idempotent Database Operations
 
@@ -334,13 +315,11 @@ RabbitMQ routes these messages to the configured Dead Letter Queue for further i
 
 QuakePulse uses the Isolation Forest algorithm from Scikit-learn.
 
-Since labeled earthquake anomaly data is not required, the model identifies unusual observations based on patterns in the available numerical features, such as earthquake magnitude and depth.
+The model identifies unusual observations based on patterns in available numerical features, such as earthquake magnitude and depth, without requiring labeled anomaly data.
 
 ### 5. Real-Time Communication
 
-PostgreSQL `NOTIFY` / `LISTEN` and FastAPI WebSockets enable server-pushed dashboard updates.
-
-This avoids relying entirely on repeated browser requests to check for new earthquake records.
+PostgreSQL NOTIFY/LISTEN and FastAPI WebSockets enable server-pushed dashboard updates instead of relying entirely on repeated browser requests.
 
 ### 6. Docker Containerization
 
@@ -360,13 +339,13 @@ Discord Webhooks provide a lightweight notification mechanism for communicating 
 
 QuakePulse includes a load-testing script designed to publish a burst of 1,000 messages to RabbitMQ.
 
-Run:
+### 1. Run the Load Test
 
 ```bash
 python load_test.py
 ```
 
-To scale the worker service:
+### 2. Scale the Worker Service
 
 ```bash
 docker compose up -d --scale worker=4
@@ -378,48 +357,6 @@ The expected demonstration is that messages are processed in parallel and the qu
 
 ---
 
-## 🗺️ Future Improvements
+**Project:** QuakePulse — Real-Time Earthquake Alert & Anomaly Pipeline
 
-The following features can further improve QuakePulse:
-
-- [ ] Move hardcoded credentials into environment variables using `.env` and Docker secrets.
-- [ ] Add Pushgateway metrics for short-lived ingestion processes.
-- [ ] Integrate a Leaflet.js map to visualize earthquake epicenters.
-- [ ] Perform advanced load testing using k6.
-- [ ] Develop an exploratory data analysis notebook to investigate USGS earthquake distributions.
-- [ ] Improve anomaly detection using additional seismic features and historical data.
-
----
-
-## 🔒 Security Considerations
-
-The current implementation uses inline Docker credentials for local proof-of-concept purposes.
-
-For production deployment, credentials and sensitive configuration values should be externalized using environment variables, `.env` files excluded from version control, or Docker secrets.
-
-The current system is intended as an educational and technical demonstration rather than a production-grade earthquake early-warning service.
-
----
-
-## 🎯 Project Objectives Achieved
-
-QuakePulse demonstrates the integration of several important software engineering and data engineering concepts:
-
-- Real-time API data ingestion
-- Automated ETL processing
-- Message-driven architecture
-- Parallel worker processing
-- Data validation and fault tolerance
-- Idempotent database storage
-- Unsupervised machine learning
-- Real-time WebSocket communication
-- Application monitoring and visualization
-- Automated anomaly notifications
-- Docker-based service orchestration
-
-**QuakePulse brings together data engineering, machine learning, distributed processing and real-time monitoring in one integrated earthquake analytics pipeline.**
-
----
-
-**Project:** QuakePulse — Real-Time Earthquake Alert & Anomaly Pipeline  
-**Status:** Complete — Final Submission
+**Project Status:** Complete — Final Submission
