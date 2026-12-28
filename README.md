@@ -292,6 +292,10 @@ Isolation Forest identifies statistically unusual earthquake records and trigger
 
 ![Discord Anomaly Alert](ScreenShots/discord_alert.png)
 
+### 6b. Second USGS API — FDSN Query Endpoint
+Postman confirms the FDSN Event Query API (`/fdsnws/event/1/query`) also returns live earthquake data, used as the second data source in `ingestor.py`.
+
+![Postman Second API](ScreenShots/postman_second_api.png)
 ---
 
 ## 🧠 Key Engineering Decisions
